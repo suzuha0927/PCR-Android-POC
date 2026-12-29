@@ -12,14 +12,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
+    env:
+      POC_DIR: ${{ github.workspace }}/PCR-Android-MaaFwApp-POC-v0.1.1
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Extract POC ZIP
+      - name: Verify and extract POC ZIP
         run: |
-          unzip -q PCR-Android-MaaFwApp-POC-v0.1.zip -d .
-          echo "POC_DIR=$GITHUB_WORKSPACE/PCR-Android-MaaFwApp-POC-v0.1" >> "$GITHUB_ENV"
+          ZIP_FILE="PCR-Android-MaaFwApp-POC-v0.1.1.zip"
+
+          echo "Checking source package..."
+          ls -lah
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::找不到源码包: $ZIP_FILE"
+            exit 1
+          fi
+
+          unzip -q "$ZIP_FILE" -d .
+
+          if [ ! -d "$POC_DIR" ]; then
+            echo "::error::解压后没有找到目录: $POC_DIR"
+            find . -maxdepth 2 -type d
+            exit 1
+          fi
+
+          echo "POC package extracted successfully."
+          ls -lah "$POC_DIR"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -27,10 +48,12 @@ jobs:
           python-version: '3.11'
 
       - name: Install build helper
-        run: python -m pip install --upgrade pip packaging
+        run: |
+          python -m pip install --upgrade pip packaging
 
       - name: Validate source
-        run: python -m unittest discover -s "$POC_DIR/tests" -v
+        run: |
+          python -m unittest discover -s "$POC_DIR/tests" -v
 
       - name: Checkout MaaFwApp
         uses: actions/checkout@v4
@@ -51,7 +74,10 @@ jobs:
 
       - name: Install MaaFramework Android
         working-directory: MaaFwApp
-        run: python scripts/setup_maa_framework.py --tag v5.16.1 --abi arm64-v8a
+        run: |
+          python scripts/setup_maa_framework.py \
+            --tag v5.16.1 \
+            --abi arm64-v8a
 
       - name: Build Python Agent
         working-directory: MaaFwApp
@@ -61,13 +87,22 @@ jobs:
             --abi arm64-v8a \
             --core-tag 3.13.15-maafw5.16.1
 
+      - name: Verify build inputs
+        run: |
+          test -f "$POC_DIR/pi/interface.json"
+          test -f "$POC_DIR/profile/pcr-android.yaml"
+          test -d "$GITHUB_WORKSPACE/agent-dist"
+
+          echo "All build inputs are present."
+
       - name: Build APK
         working-directory: MaaFwApp
         env:
-          PCR_PI_DIR: ${{ github.workspace }}/PCR-Android-MaaFwApp-POC-v0.1/pi
+          PCR_PI_DIR: ${{ github.workspace }}/PCR-Android-MaaFwApp-POC-v0.1.1/pi
           PCR_AGENT_DIST: ${{ github.workspace }}/agent-dist
-          PI_PROFILE: ${{ github.workspace }}/PCR-Android-MaaFwApp-POC-v0.1/profile/pcr-android.yaml
-        run: ./gradlew --no-daemon :app:assembleDebug
+          PI_PROFILE: ${{ github.workspace }}/PCR-Android-MaaFwApp-POC-v0.1.1/profile/pcr-android.yaml
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
